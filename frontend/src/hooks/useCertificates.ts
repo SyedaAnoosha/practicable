@@ -10,9 +10,13 @@ interface Certificate {
   revoked: boolean
 }
 
-export function useCertificates() {
+/** Pass `enabled: false` on public pages until there is a certificate to look up. A
+ * signed-out visitor's request gets a 401, which lib/api/client.ts treats as an expired
+ * session and answers by sending them to /sign-in. */
+export function useCertificates({ enabled = true } = {}) {
   return useQuery<Certificate[]>({
     queryKey: [...queryKeys.me.library(), 'certificates'],
     queryFn: () => api.get<Certificate[]>('/me/certificates').then((r) => r.data),
+    enabled,
   })
 }

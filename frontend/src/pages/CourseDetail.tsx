@@ -186,7 +186,9 @@ export function CourseDetail() {
   // download endpoint is keyed by id — so match this course's code against the learner's
   // own certificate list. Only fetched once the course is actually completed, so a
   // visitor browsing the catalogue never triggers it.
-  const { data: certificates } = useCertificates()
+  const { data: certificates } = useCertificates({
+    enabled: Boolean(course?.certificate_verification_code),
+  })
 
   const handleDownloadCertificate = async () => {
     const code = course?.certificate_verification_code

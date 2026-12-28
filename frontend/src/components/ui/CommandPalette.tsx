@@ -78,11 +78,11 @@ export function CommandPalette({
   }, [query])
   /* The highlighted row, stored WITH the query it was chosen for — see the derivation
      below. A bare index would go stale for one frame every time the query changes. */
-  const [activeFor, setActiveFor] = useState<{ query: string; index: number }>({ query: '', index: 0 })
+  const [activeFor, setActiveFor] = useState<{ query: string; index: number }>({ query: '', index: -1 })
   const setActiveIndex = useCallback(
     (next: number | ((i: number) => number)) =>
       setActiveFor((prev) => {
-        const base = prev.query === query ? prev.index : 0
+        const base = prev.query === query ? prev.index : -1
         return { query, index: typeof next === 'function' ? next(base) : next }
       }),
     [query],
@@ -147,8 +147,9 @@ export function CommandPalette({
      PREVIOUS result set, so Enter pressed quickly could open the wrong page.
 
      Derived instead: `activeIndex` is stored against the query it belongs to, and any
-     mismatch resolves to 0 during render. No effect, no intermediate frame. */
-  const activeIndex = activeFor.query === query ? activeFor.index : 0
+     mismatch resolves to -1 (nothing highlighted) during render, so Enter opens the full
+     results page until the reader picks a row. No effect, no intermediate frame. */
+  const activeIndex = activeFor.query === query ? activeFor.index : -1
 
   // Scroll active item into view
   useEffect(() => {

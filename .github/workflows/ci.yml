@@ -4,11 +4,9 @@ name: CI
 # and blocks a red build." Four jobs — backend gating suite, frontend unit suite,
 # Playwright + axe, and the frontend typecheck/build — each independently blocking.
 #
-# The backend job needs no secrets: it runs against an empty Postgres that GitHub starts
-# for the job and throws away afterwards, with dummy keys. It never touches live data.
-#
-# The Playwright job still runs against the REAL Supabase project, so every secret below
-# must be set in the repo's Actions secrets before that one goes green.
+# No job needs secrets. The backend and Playwright jobs each run against an empty Postgres
+# that GitHub starts for the job and throws away afterwards, with the dummy keys below.
+# They never touch live data.
 
 on:
   push:
@@ -18,29 +16,20 @@ on:
 
 env:
   # Every var backend/app/core/config.py's Settings requires — see backend/.env.example.
-  # Secrets, not repo variables: all of these are live credentials.
-  DATABASE_URL: ${{ secrets.DATABASE_URL }}
-  SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-  SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-  SUPABASE_JWT_SECRET: ${{ secrets.SUPABASE_JWT_SECRET }}
-  SUPABASE_JWT_AUDIENCE: authenticated
-  STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
-  STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
-  MUX_TOKEN_ID: ${{ secrets.MUX_TOKEN_ID }}
-  MUX_TOKEN_SECRET: ${{ secrets.MUX_TOKEN_SECRET }}
-  MUX_SIGNING_KEY_ID: ${{ secrets.MUX_SIGNING_KEY_ID }}
-  MUX_SIGNING_KEY_PRIVATE: ${{ secrets.MUX_SIGNING_KEY_PRIVATE }}
-  SUPABASE_STORAGE_S3_ENDPOINT: ${{ secrets.SUPABASE_STORAGE_S3_ENDPOINT }}
-  SUPABASE_STORAGE_REGION: ${{ secrets.SUPABASE_STORAGE_REGION }}
-  SUPABASE_STORAGE_ACCESS_KEY_ID: ${{ secrets.SUPABASE_STORAGE_ACCESS_KEY_ID }}
-  SUPABASE_STORAGE_SECRET_ACCESS_KEY: ${{ secrets.SUPABASE_STORAGE_SECRET_ACCESS_KEY }}
-  SUPABASE_STORAGE_BUCKET_NAME: ${{ secrets.SUPABASE_STORAGE_BUCKET_NAME }}
-  MAILJET_API_KEY: ${{ secrets.MAILJET_API_KEY }}
-  MAILJET_SECRET_KEY: ${{ secrets.MAILJET_SECRET_KEY }}
-  MAILJET_SENDER_EMAIL: ${{ secrets.MAILJET_SENDER_EMAIL }}
-  MAILJET_SENDER_NAME: ${{ secrets.MAILJET_SENDER_NAME }}
-  OWNER_NOTIFICATION_EMAIL: ${{ secrets.OWNER_NOTIFICATION_EMAIL }}
-  FRONTEND_URL: ${{ secrets.FRONTEND_URL }}
+  # Dummy values on purpose, so no job can reach a live service.
+  DATABASE_URL: postgresql://postgres:postgres@localhost:5432/practicable_test
+  SUPABASE_URL: https://example.invalid
+  SUPABASE_SERVICE_ROLE_KEY: dummy
+  SUPABASE_JWT_SECRET: dummy
+  STRIPE_SECRET_KEY: sk_test_dummy
+  STRIPE_WEBHOOK_SECRET: whsec_dummy
+  MUX_TOKEN_ID: dummy
+  MUX_TOKEN_SECRET: dummy
+  SUPABASE_STORAGE_S3_ENDPOINT: https://example.invalid/s3
+  SUPABASE_STORAGE_REGION: us-east-1
+  SUPABASE_STORAGE_ACCESS_KEY_ID: dummy
+  SUPABASE_STORAGE_SECRET_ACCESS_KEY: dummy
+  SUPABASE_STORAGE_BUCKET_NAME: dummy
   ALLOWED_ORIGIN: http://localhost:5173
 
 jobs:
@@ -62,24 +51,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    env:
-      # Dummy values that override the workflow-level secrets, so this job can't reach a
-      # live service even if those secrets are set one day.
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/practicable_test
-      SUPABASE_URL: https://example.invalid
-      SUPABASE_SERVICE_ROLE_KEY: dummy
-      SUPABASE_JWT_SECRET: dummy
-      STRIPE_SECRET_KEY: sk_test_dummy
-      STRIPE_WEBHOOK_SECRET: whsec_dummy
-      MUX_TOKEN_ID: dummy
-      MUX_TOKEN_SECRET: dummy
-      SUPABASE_STORAGE_S3_ENDPOINT: https://example.invalid/s3
-      SUPABASE_STORAGE_REGION: us-east-1
-      SUPABASE_STORAGE_ACCESS_KEY_ID: dummy
-      SUPABASE_STORAGE_SECRET_ACCESS_KEY: dummy
-      SUPABASE_STORAGE_BUCKET_NAME: dummy
-      MAILJET_API_KEY: ""
-      MAILJET_SECRET_KEY: ""
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -259,6 +230,18 @@ jobs:
     name: E2E — Playwright + axe
     runs-on: ubuntu-latest
     needs: [backend-gating, frontend-typecheck-build]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: practicable_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
@@ -267,10 +250,12 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: backend/requirements.txt
-      - name: Install and start the backend
+      - name: Install the backend, fill the test database and start the API
         working-directory: backend
         run: |
-          pip install -e .
+          pip install -r requirements.txt
+          alembic upgrade head
+          python scripts/seed_e2e.py
           nohup uvicorn main:app --host 0.0.0.0 --port 8000 > backend.log 2>&1 &
           for i in $(seq 1 30); do curl -sf http://localhost:8000/health && break; sleep 1; done
           curl -sf http://localhost:8000/health || (cat backend.log && exit 1)
@@ -289,16 +274,13 @@ jobs:
       - name: Run Playwright (gating + axe)
         working-directory: frontend
         env:
-          VITE_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          # Tests that need a real signed-in account skip themselves: there is no Supabase
+          # here to sign in to. Run those by hand with E2E_TEST_EMAIL / E2E_TEST_PASSWORD
+          # and E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD set.
+          VITE_SUPABASE_URL: https://example.invalid
+          VITE_SUPABASE_ANON_KEY: dummy-anon-key
           VITE_API_BASE_URL: http://localhost:8000
           E2E_BASE_URL: http://localhost:5173
-          # Optional — the signed-in half of gating case 9 skips cleanly (not fails)
-          # without these, per week2_plan.md's note on not creating live Supabase
-          # accounts unattended. Set them as repo secrets once a dedicated test
-          # account exists to bring that case fully into CI.
-          E2E_TEST_EMAIL: ${{ secrets.E2E_TEST_EMAIL }}
-          E2E_TEST_PASSWORD: ${{ secrets.E2E_TEST_PASSWORD }}
           CI: "true"
         run: |
           npm run dev -- --port 5173 &

@@ -6,8 +6,7 @@ import { test, expect } from '@playwright/test'
  * The rail's aurora backdrop cannot be verified with token-level arithmetic: it is seven
  * stacked gradient layers multiplied by `--aurora-opacity` over `--stage`, and the only
  * honest backdrop is the one the compositor actually produced (DESIGN.md §7.5.3). Sample
- * the nav labels (which render at 80%) and the account row (70%) at 1440x900 in both
- * themes.
+ * the nav labels, the account rows and the section headings at 1440x900 in both themes.
  *
  * So this reads real pixels. It screenshots the rail, decodes the PNG in the browser via
  * a canvas, and samples the backdrop at the exact y where each text run lands — then
@@ -61,17 +60,19 @@ const RAIL_HTML = `
 <div class="flex min-h-screen bg-background">
   <aside id="rail" class="relative isolate w-64 shrink-0 flex-col overflow-hidden border-r border-stage-foreground/15 bg-stage sticky top-0 flex h-screen">
     <div aria-hidden="true" class="stage-aurora stage-aurora--rail -z-10"></div>
-    <a class="flex items-center gap-2 px-6 py-6 font-sans text-base font-semibold tracking-tight text-stage-foreground">
-      <span class="size-2.5 rounded-[3px] bg-gold ring-1 ring-inset ring-stage-foreground/20"></span>
-      Practicable
-    </a>
+    <div class="flex py-6 items-center px-6">
+      <a class="flex min-w-0 items-center gap-2 font-sans text-base font-semibold tracking-tight text-stage-foreground">
+        <span class="size-3 shrink-0 rounded-[3px] bg-gold ring-1 ring-[#E3CB92]/40"></span>
+        <span class="truncate">Practicable</span>
+      </a>
+      <span id="collapse" class="flex shrink-0 items-center justify-center rounded-md text-stage-foreground/40 ml-auto size-7"></span>
+    </div>
     <nav class="flex flex-1 flex-col px-3" aria-label="Member">
       <div class="flex flex-col gap-1">
         <h2 class="px-3 pb-1.5 pt-5 font-mono text-[0.6875rem] font-medium uppercase tracking-[0.16em] text-stage-foreground/55 first:pt-1">Your work</h2>
         <a data-nav class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-stage-foreground/80"><span class="size-[18px] shrink-0"></span>Dashboard</a>
         <a data-nav class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-stage-foreground/80"><span class="size-[18px] shrink-0"></span>My Library</a>
-        <a data-nav class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-stage-foreground/80"><span class="size-[18px] shrink-0"></span>Purchases</a>
-        <a data-nav class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-stage-foreground/80"><span class="size-[18px] shrink-0"></span>Account</a>
+        <a data-nav class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-stage-foreground/80"><span class="size-[18px] shrink-0"></span>Saved</a>
       </div>
       <div class="flex flex-col gap-1">
         <h2 class="px-3 pb-1.5 pt-5 font-mono text-[0.6875rem] font-medium uppercase tracking-[0.16em] text-stage-foreground/55 first:pt-1">Products</h2>
@@ -83,40 +84,34 @@ const RAIL_HTML = `
       </div>
     </nav>
     <div id="account-row" class="border-t border-stage-foreground/15 px-3 py-4">
-      <div class="flex items-center gap-2 rounded-lg px-3 py-2">
+      <div class="mb-2 px-1">
+        <a id="account-settings" class="flex items-center rounded-lg py-2 text-sm font-medium gap-2.5 px-2 text-stage-foreground/65"><span class="size-[18px] shrink-0"></span>Account settings</a>
+      </div>
+      <div class="flex items-center rounded-lg py-2 gap-2 px-3">
         <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-stage-foreground/12 text-xs font-semibold text-stage-foreground">A</span>
         <p id="account-name" class="min-w-0 flex-1 truncate text-sm font-medium text-stage-foreground/85">anoosha@example.com</p>
-        <span data-a70 class="flex size-9 shrink-0 items-center justify-center rounded-md text-stage-foreground/70">C</span>
-        <span data-a70 class="flex size-9 shrink-0 items-center justify-center rounded-md border border-stage-foreground/45 text-stage-foreground/70">T</span>
-        <span id="account-signout" class="flex size-9 shrink-0 items-center justify-center rounded-md text-stage-foreground/65">O</span>
       </div>
     </div>
   </aside>
   <div class="flex-1"></div>
 </div>`
 
-/** The alphas MemberLayout.tsx actually uses, and what each one is. The plan names the
- *  first two; the rest are sampled because they sit on the SAME backdrop and a pass that
- *  checked only the two named ones would miss the dimmest run in the column. */
+/** The alphas MemberLayout.tsx actually uses, and what each one is. Cart, notifications,
+ *  theme and sign-out are not here: they live in AppHeader, off the rail. */
 const TEXT_RUNS = [
   { label: 'nav label (text-stage-foreground/80)', selector: '[data-nav]', alpha: 0.8, large: false },
   { label: 'account name (text-stage-foreground/85)', selector: '#account-name', alpha: 0.85, large: false },
-  { label: 'account row cart + theme (text-stage-foreground/70)', selector: '[data-a70]', alpha: 0.7, large: false },
-  // The rightmost control in the bottom row, and the dimmest alpha in the account row.
-  // It is sampled separately because it is the rail's genuine worst case: the aurora's
-  // core sits at `50% 128%` and glow-2/glow-3 at `98% 102%` / `84% 108%`, so the bloom
-  // peaks at the bottom-RIGHT — measured at x≈98%, y=100% by the luminance profile —
-  // which is exactly where this button lands. Folding it into the /70 group would have
-  // averaged the worst pixel away.
-  { label: 'account sign-out, bottom-right (text-stage-foreground/65)', selector: '#account-signout', alpha: 0.65, large: false },
+  // The dimmest text near the bottom of the rail, where the aurora's bloom is brightest.
+  { label: 'account settings link (text-stage-foreground/65)', selector: '#account-settings', alpha: 0.65, large: false },
   { label: 'section heading (text-stage-foreground/55)', selector: 'h2', alpha: 0.55, large: false },
 ] as const
+const ICON_RUN = { label: 'collapse toggle icon (text-stage-foreground/40)', selector: '#collapse', alpha: 0.4 } as const
 
 // The rail's text is 11px-14px — small text in every run, so 4.5:1 is the bar
 // throughout (WCAG 2.1 §1.4.3). No run here qualifies for the 3:1 large-text allowance.
 const AA_SMALL = 4.5
-// WCAG 2.1 §1.4.11: non-text UI boundaries (the rail edge, the account rule, the toggle
-// outline) are graded at 3:1, not 4.5:1 — they must be visible, not readable.
+// WCAG 2.1 §1.4.11: a control's icon is graded at 3:1, not 4.5:1 — it must be visible,
+// not readable.
 const AA_NONTEXT = 3
 
 for (const theme of ['light', 'dark'] as const) {
@@ -156,13 +151,9 @@ for (const theme of ['light', 'dark'] as const) {
         'stage-aurora stage-aurora--rail',
         'text-stage-foreground/80',
         'text-stage-foreground/85',
-        'text-stage-foreground/70',
         'text-stage-foreground/65',
         'text-stage-foreground/55',
-        // Pinned so that reverting the border alpha in the component fails HERE, loudly,
-        // instead of the spec quietly grading a `/45` transcription while the app ships
-        // something dimmer (a §1.4.11 non-text contrast regression).
-        'border-stage-foreground/45',
+        'text-stage-foreground/40',
         'w-64',
       ]) {
         expect(sourceClasses, `MemberLayout.tsx no longer contains "${cls}" — this transcription is stale`).toContain(cls)
@@ -199,8 +190,8 @@ for (const theme of ['light', 'dark'] as const) {
     // Where each text run actually lands, in rail-local coordinates. Measured before the
     // override too, though `color` does not affect layout — kept adjacent to the probe
     // so the "everything measured from the real render" ordering is one block.
-    const runBoxes: { label: string; alpha: number; boxes: { x: number; y: number; w: number; h: number }[] }[] = []
-    for (const run of TEXT_RUNS) {
+    const runBoxes: { label: string; selector: string; alpha: number; boxes: { x: number; y: number; w: number; h: number }[] }[] = []
+    for (const run of [...TEXT_RUNS, ICON_RUN]) {
       const boxes = await page.evaluate(
         ({ selector }) => {
           const railEl = document.querySelector('#rail')!
@@ -213,7 +204,7 @@ for (const theme of ['light', 'dark'] as const) {
         { selector: run.selector },
       )
       expect(boxes.length, `no elements matched ${run.selector}`).toBeGreaterThan(0)
-      runBoxes.push({ label: run.label, alpha: run.alpha, boxes })
+      runBoxes.push({ label: run.label, selector: run.selector, alpha: run.alpha, boxes })
     }
 
     // The backdrop is sampled from a render with every glyph hidden. Sampling the raw
@@ -294,7 +285,7 @@ for (const theme of ['light', 'dark'] as const) {
               }
             }
           }
-          return { label: run.label, alpha: run.alpha, worst }
+          return { label: run.label, selector: run.selector, alpha: run.alpha, worst }
         })
       },
       { png: shot, runs: runBoxes },
@@ -304,6 +295,7 @@ for (const theme of ['light', 'dark'] as const) {
     const report: string[] = []
     for (const s of samples) {
       expect(s.worst, `no pixels sampled for ${s.label}`).not.toBeNull()
+      if (s.selector === ICON_RUN.selector) continue // graded at 3:1 below
       const bg = s.worst!.rgb as [number, number, number]
       // What the text physically is: the stage foreground painted at its alpha over the
       // aurora backdrop at that pixel.
@@ -316,56 +308,17 @@ for (const theme of ['light', 'dark'] as const) {
       if (ratio < AA_SMALL) failures.push(line)
     }
 
-    // ── The rail's non-text boundaries, at §1.4.11's 3:1 ────────────────────────────
+    // ── The collapse toggle's icon, at §1.4.11's 3:1 ────────────────────────────────
     //
-    // Excluded from the text sampling above (they are not the surface a glyph sits on),
-    // but they are still things a reader has to SEE — the rail's outer edge, the rule
-    // above the account row, and the theme toggle's own outline. WCAG 2.1 §1.4.11 puts
-    // a non-text UI boundary at 3:1 against what is adjacent to it.
-    // The alphas MemberLayout.tsx uses for the rail's own boundaries — and, crucially,
-    // whether §1.4.11 actually applies to each. It does not apply to every line on a
-    // page: the success criterion covers boundaries *required to identify* a control or
-    // to understand state. Grading a decorative separator at 3:1 would manufacture a
-    // failure, which is the same dishonesty as missing a real one.
-    //
-    //   * rail `border-r` and the account row's `border-t` are region separators. Remove
-    //     them and the nav is still a nav and every control is still identifiable — the
-    //     `--stage` plane itself already separates the rail from the page. §1.4.11's own
-    //     note exempts purely decorative boundaries. NOT graded.
-    //
-    //   * the theme toggle's border is the opposite case. That button has NO fill and its
-    //     Sun/Moon glyph is `aria-hidden` decoration (`ThemeToggle.tsx`) — the border is
-    //     the only visual evidence that a control is there at all. §1.4.11 applies, at 3:1.
-    const borders = [
-      {
-        // `/45` is the first alpha that clears §1.4.11's 3:1 in BOTH themes; a dimmer
-        // border (e.g. `/20`, ~1.7:1) is a real non-text contrast failure and fails here.
-        label: 'theme toggle outline (border-stage-foreground/45) — the only thing marking it a control',
-        alpha: 0.45,
-        graded: true,
-      },
-      {
-        label: 'rail border-r / account rule (border-stage-foreground/15) — decorative separator, §1.4.11 exempt',
-        alpha: 0.15,
-        graded: false,
-      },
-    ]
-    // Composited against the backdrop where the toggle itself sits — the `[data-a70]`
-    // run, which is that row. Grading it against the brightest pixel anywhere in the
-    // rail would be a worst case the border never actually meets, and a contrast figure
-    // measured somewhere the thing is not is exactly the class of claim §7.5.3 exists
-    // to forbid.
-    const a70 = samples.find((s) => s.label.startsWith('account row cart'))
-    const brightest = (a70?.worst?.rgb ?? [0, 0, 0]) as [number, number, number]
-    for (const b of borders) {
-      const edge = over(fg, brightest, b.alpha)
-      const r = contrast(edge, brightest)
-      const line =
-        `${b.label}: rgb(${edge.join(', ')}) on worst backdrop rgb(${brightest.join(', ')}) = ${r.toFixed(2)}:1 ` +
-        (b.graded ? `(needs ${AA_NONTEXT}:1)` : '(not graded — reported so the number is on record)')
-      report.push(line)
-      if (b.graded && r < AA_NONTEXT) failures.push(line)
-    }
+    // The button has no fill, border or visible label, so its chevron is the only thing
+    // showing that a control is there. The rail's own edge and the rule above the account
+    // row are decorative separators, which §1.4.11 exempts, so they are not graded.
+    const toggle = samples.find((s) => s.selector === ICON_RUN.selector)!
+    const toggleBg = toggle.worst!.rgb as [number, number, number]
+    const toggleRatio = contrast(over(fg, toggleBg, ICON_RUN.alpha), toggleBg)
+    const toggleLine = `${ICON_RUN.label} on rgb(${toggleBg.join(', ')}) = ${toggleRatio.toFixed(2)}:1 (needs ${AA_NONTEXT}:1)`
+    report.push(toggleLine)
+    if (toggleRatio < AA_NONTEXT) failures.push(toggleLine)
 
     // Always print, pass or fail — this check exists to put the measured contrast
     // numbers on record, so they must be visible on a passing run too.
