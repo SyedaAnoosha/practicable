@@ -55,7 +55,7 @@ The platform supports two audiences: buyers who browse, sign up, purchase, and l
 - **Multi-item cart** with zustand-backed persistence, cart drawer, and multi-product checkout sessions
 - **Multiple product types**: paid templates, course access, question packs, and bundled products
 - **Bundle pricing guard** — bundles must cost less than the sum of their parts
-- **Idempotent webhook handling** — `webhook_events.stripe_event_id` uniqueness constraint makes Stripe retries safe
+- **Idempotent webhook handling** — a finished Stripe event is skipped when it arrives again, and one that failed is processed again (`webhook_events.processed`)
 - **Promotions** — admin-managed discount codes backed by Stripe coupons, with overlap prevention and date-window validity
 - **Refund flow** — admin-initiated and self-serve, with automatic entitlement revocation
 - **Pre-purchase evidence layer** — page count, sheet count, editable status, preview galleries, licence info, version stamps

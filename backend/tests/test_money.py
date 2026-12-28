@@ -15,13 +15,15 @@ Phase 8 (8B-5): Added dollars-to-cents conversion tests to prevent the most expe
 typo in the codebase (off by 100 = off by a factor of 100 in price).
 """
 import uuid
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import stripe
 from sqlalchemy import select
 
-from app.db.models import Entitlement, Order, Product, WebhookEvent
+from app.db.models import Entitlement, Order, OrderStatus, Product, WebhookEvent
+from app.services.order_service import create_order_from_checkout
+from app.services.refund_service import apply_refund
 
 
 # ---------------------------------------------------------------------------
@@ -272,6 +274,169 @@ async def test_webhook_unknown_product_fails_loudly(anon_client, member_user, db
         await db_session.execute(select(WebhookEvent).where(WebhookEvent.stripe_event_id == event_id))
     ).scalar_one()
     assert event_row.error_message and "unknown product" in event_row.error_message
+
+
+# ---------------------------------------------------------------------------
+# POST /webhooks/stripe — Stripe's retry after a failed delivery
+# ---------------------------------------------------------------------------
+
+def _checkout_event(user_id, product_id, amount) -> dict:
+    return {
+        "id": f"evt_test_{uuid.uuid4().hex[:16]}",
+        "type": "checkout.session.completed",
+        "data": {
+            "object": {
+                "id": f"cs_test_{uuid.uuid4().hex[:16]}",
+                "payment_intent": f"pi_test_{uuid.uuid4().hex[:16]}",
+                "amount_total": amount,
+                "currency": "aud",
+                "metadata": {"user_id": str(user_id), "product_ids": str(product_id)},
+            }
+        },
+    }
+
+
+async def _deliver(client, event):
+    with patch("app.api.v1.commerce.webhooks.construct_webhook_event", return_value=event):
+        return await client.post(
+            "/webhooks/stripe", content=b"{}", headers={"stripe-signature": "test-sig"}
+        )
+
+
+async def _purchase_state(db_session, user_id, event_id):
+    orders = (await db_session.execute(select(Order).where(Order.user_id == user_id))).scalars().all()
+    entitlements = (
+        await db_session.execute(select(Entitlement).where(Entitlement.user_id == user_id))
+    ).scalars().all()
+    event_row = (
+        await db_session.execute(select(WebhookEvent).where(WebhookEvent.stripe_event_id == event_id))
+    ).scalar_one()
+    return orders, entitlements, event_row
+
+
+@pytest.fixture
+def buyer_emails():
+    """Mock every email a checkout sends, so no test here can reach a real inbox."""
+    base = "app.api.v1.commerce.webhooks."
+    with (
+        patch(base + "send_receipt_email", new_callable=AsyncMock) as receipt,
+        patch(base + "send_sale_notification_email", new_callable=AsyncMock),
+        patch(base + "send_access_granted_email", new_callable=AsyncMock),
+        patch(base + "send_welcome_email", new_callable=AsyncMock),
+    ):
+        yield receipt
+
+
+@pytest.mark.asyncio
+async def test_webhook_failed_checkout_is_processed_on_retry(
+    anon_client, member_user, content_graph, db_session, buyer_emails
+):
+    """The order fails part-way on the first delivery. Stripe retries the same event id,
+    and that retry must grant access: answering "duplicate" leaves a buyer who has paid
+    with nothing. A third delivery is then a real duplicate."""
+    user_id = member_user.id
+    product = content_graph.template_product
+    event = _checkout_event(user_id, product.id, product.price_amount)
+
+    # AuditLog is built after the order and entitlement have been flushed, so this fails
+    # with half the work already written.
+    with patch("app.services.order_service.AuditLog", side_effect=RuntimeError("boom")):
+        with pytest.raises(RuntimeError, match="boom"):
+            await _deliver(anon_client, event)
+
+    orders, entitlements, event_row = await _purchase_state(db_session, user_id, event["id"])
+    assert orders == [] and entitlements == [], "a failed delivery left half an order behind"
+    assert event_row.processed is False
+    assert event_row.error_message == "boom"
+
+    retry = await _deliver(anon_client, event)
+    assert retry.status_code == 200
+    assert "duplicate" not in retry.json()
+
+    third = await _deliver(anon_client, event)
+    assert third.json() == {"received": True, "duplicate": True}
+
+    orders, entitlements, event_row = await _purchase_state(db_session, user_id, event["id"])
+    assert len(orders) == 1
+    assert len(entitlements) == 1
+    assert event_row.processed is True
+    assert event_row.error_message is None
+    assert buyer_emails.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_webhook_email_failure_does_not_create_a_second_order(
+    anon_client, member_user, content_graph, db_session, buyer_emails
+):
+    """The order is saved and then an email fails. The retry must be skipped, because the
+    purchase itself is done."""
+    user_id = member_user.id
+    product = content_graph.template_product
+    event = _checkout_event(user_id, product.id, product.price_amount)
+
+    buyer_emails.side_effect = RuntimeError("mail down")
+    with pytest.raises(RuntimeError, match="mail down"):
+        await _deliver(anon_client, event)
+    buyer_emails.side_effect = None
+
+    retry = await _deliver(anon_client, event)
+    assert retry.json() == {"received": True, "duplicate": True}
+
+    orders, entitlements, event_row = await _purchase_state(db_session, user_id, event["id"])
+    assert len(orders) == 1
+    assert len(entitlements) == 1
+    assert event_row.processed is True
+    assert event_row.error_message == "mail down"
+
+
+@pytest.mark.asyncio
+async def test_webhook_failed_refund_is_processed_on_retry(
+    anon_client, member_user, content_graph, db_session
+):
+    """Same rule for refunds: a failed one must be finished by the retry, or the buyer
+    keeps access to something they were refunded for."""
+    user_id = member_user.id
+    product = content_graph.template_product
+    payment_intent_id = f"pi_test_{uuid.uuid4().hex[:16]}"
+    await create_order_from_checkout(
+        session=db_session,
+        user_id=str(user_id),
+        stripe_session_id=f"cs_test_{uuid.uuid4().hex[:16]}",
+        stripe_payment_intent_id=payment_intent_id,
+        price_amount_cents=product.price_amount,
+        currency="AUD",
+        product_ids=[str(product.id)],
+    )
+    event = {
+        "id": f"evt_test_{uuid.uuid4().hex[:16]}",
+        "type": "charge.refunded",
+        "data": {"object": {"id": "ch_test", "payment_intent": payment_intent_id}},
+    }
+
+    async def _refund_then_fail(*args, **kwargs):
+        await apply_refund(*args, **kwargs)
+        raise RuntimeError("boom")
+
+    with patch(
+        "app.api.v1.commerce.webhooks.send_refund_confirmation_email", new_callable=AsyncMock
+    ) as email_mock:
+        with patch("app.api.v1.commerce.webhooks.apply_refund", _refund_then_fail):
+            with pytest.raises(RuntimeError, match="boom"):
+                await _deliver(anon_client, event)
+
+        orders, entitlements, event_row = await _purchase_state(db_session, user_id, event["id"])
+        assert orders[0].status == OrderStatus.COMPLETED, "a failed refund was half saved"
+        assert entitlements[0].revoked_at is None
+        assert event_row.processed is False
+
+        for _ in range(2):
+            assert (await _deliver(anon_client, event)).status_code == 200
+
+    orders, entitlements, event_row = await _purchase_state(db_session, user_id, event["id"])
+    assert orders[0].status == OrderStatus.REFUNDED
+    assert entitlements[0].revoked_at is not None
+    assert event_row.processed is True
+    assert email_mock.await_count == 1
 
 
 # ---------------------------------------------------------------------------
