@@ -41,6 +41,7 @@ async def _make_course(db_session: AsyncSession) -> Course:
     return course
 
 
+@pytest.mark.live_storage
 @pytest.mark.asyncio
 async def test_cover_upload_end_to_end_real_storage(admin_client: httpx.AsyncClient, db_session: AsyncSession):
     """Presigned URL issued -> real PUT to Storage -> confirm verifies via a real
@@ -108,6 +109,7 @@ async def test_cover_upload_rejects_oversize_file(admin_client: httpx.AsyncClien
     assert resp.status_code == 413, resp.text
 
 
+@pytest.mark.live_storage
 @pytest.mark.asyncio
 async def test_cover_remove_end_to_end_real_storage(admin_client: httpx.AsyncClient, db_session: AsyncSession):
     """Remove clears the row and deletes the real Storage object — verified by a real

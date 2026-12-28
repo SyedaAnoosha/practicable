@@ -29,6 +29,7 @@ _TINY_PNG = bytes.fromhex(
 )
 
 
+@pytest.mark.live_storage
 @pytest.mark.asyncio
 async def test_preview_upload_end_to_end_real_storage(
     admin_client: httpx.AsyncClient, db_session: AsyncSession

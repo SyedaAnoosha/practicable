@@ -46,6 +46,7 @@ async def test_case2_unentitled_member_lesson_is_locked(member_client: AsyncClie
 
 
 # ── Case 3 — direct storage URL, no presigned credential ────────────────────────────
+@pytest.mark.live_storage
 @pytest.mark.asyncio
 async def test_case3_direct_storage_url_denied(content_graph):
     """Hits the real Supabase Storage bucket with no query-string signature — the

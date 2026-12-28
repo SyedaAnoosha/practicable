@@ -4,12 +4,11 @@ name: CI
 # and blocks a red build." Four jobs — backend gating suite, frontend unit suite,
 # Playwright + axe, and the frontend typecheck/build — each independently blocking.
 #
-# The backend and Playwright jobs run against the REAL Supabase Postgres project
-# (backend/.env has no local-Postgres fallback — app/db/session.py's asyncpg dialect
-# and BACKEND.md's pooler-mode notes are written against that one project), so every
-# secret below must be set in the repo's Actions secrets before this goes green. Until
-# then this workflow will correctly fail, which is the honest state to ship it in
-# rather than silently skipping the jobs that need them.
+# The backend job needs no secrets: it runs against an empty Postgres that GitHub starts
+# for the job and throws away afterwards, with dummy keys. It never touches live data.
+#
+# The Playwright job still runs against the REAL Supabase project, so every secret below
+# must be set in the repo's Actions secrets before that one goes green.
 
 on:
   push:
@@ -51,6 +50,36 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: practicable_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Dummy values that override the workflow-level secrets, so this job can't reach a
+      # live service even if those secrets are set one day.
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/practicable_test
+      SUPABASE_URL: https://example.invalid
+      SUPABASE_SERVICE_ROLE_KEY: dummy
+      SUPABASE_JWT_SECRET: dummy
+      STRIPE_SECRET_KEY: sk_test_dummy
+      STRIPE_WEBHOOK_SECRET: whsec_dummy
+      MUX_TOKEN_ID: dummy
+      MUX_TOKEN_SECRET: dummy
+      SUPABASE_STORAGE_S3_ENDPOINT: https://example.invalid/s3
+      SUPABASE_STORAGE_REGION: us-east-1
+      SUPABASE_STORAGE_ACCESS_KEY_ID: dummy
+      SUPABASE_STORAGE_SECRET_ACCESS_KEY: dummy
+      SUPABASE_STORAGE_BUCKET_NAME: dummy
+      MAILJET_API_KEY: ""
+      MAILJET_SECRET_KEY: ""
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -60,6 +89,18 @@ jobs:
           cache-dependency-path: |
             backend/requirements.txt
             backend/requirements-dev.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Create a throwaway Mux signing key
+        # Two tests sign a playback token. Any RSA key will do; nothing is sent to Mux.
+        run: |
+          echo "MUX_SIGNING_KEY_ID=dummy" >> "$GITHUB_ENV"
+          echo "MUX_SIGNING_KEY_PRIVATE=$(openssl genrsa 2048 2>/dev/null | base64 -w0)" >> "$GITHUB_ENV"
+      - name: Build the tables and add the starter data the tests expect
+        run: |
+          alembic upgrade head
+          for f in 001_seed_domains_and_tags 004_seed_course_skeleton; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "db/seed/$f.sql"
+          done
       - name: Gating suite must collect at least 25 tests
         # A cheap tripwire against the suite silently collecting zero tests (a renamed
         # file, a broken conftest import swallowing every test via a collection error)
@@ -74,7 +115,9 @@ jobs:
           COUNT=$(pytest tests/gating/ --collect-only -q | grep -c "::test_")
           echo "Collected $COUNT gating tests"
           test "$COUNT" -ge 25
-      - run: pytest -q
+      # Tests marked live_storage need the real Supabase bucket. Run them by hand with
+      # `pytest -m live_storage` and a real backend/.env.
+      - run: pytest -q -m "not live_storage"
 
   frontend-unit:
     name: Frontend — unit suite (vitest)
@@ -86,7 +129,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
@@ -102,7 +145,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
@@ -113,17 +156,14 @@ jobs:
           VITE_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           VITE_API_BASE_URL: http://localhost:8000
-      # W4-R8 / §43: initial JS < 180KB (gzipped entry chunk). This budget was
-      # already breached before it was measured (entry chunk ~537KB gzip), so this
-      # job intentionally starts as a finding, not a pass. Once the chunk is under
-      # budget, lower the threshold to 180.
+      # W4-R8 / §43: initial JS < 180KB (gzipped entry chunk). If this fails, load the
+      # new page or library with lazy() in App.tsx rather than raising the budget.
       - name: Check entry-chunk gzip size (W4-R8 budget)
         run: |
-          ENTRY_GZ=$(find dist/assets -name 'index-*.js' -exec wc -c {} + | tail -1 | awk '{print $1}')
+          ENTRY=$(grep -oE 'assets/index-[^"]+\.js' dist/index.html | head -1)
+          ENTRY_GZ=$(gzip -c "dist/$ENTRY" | wc -c)
           echo "Entry chunk gzipped: ${ENTRY_GZ} bytes"
-          # Budget: 180KB = 184320 bytes. Current reality is ~537KB — this will fail
-          # until the bundle is code-split or tree-shaken. The failure IS the finding;
-          # do not raise the budget to match reality.
+          # Budget: 180KB = 184320 bytes. Do not raise it to match reality.
           BUDGET=184320
           if [ "$ENTRY_GZ" -gt "$BUDGET" ]; then
             echo "❌ Entry chunk (${ENTRY_GZ}B) exceeds W4-R8 budget (${BUDGET}B / 180KB)"
@@ -148,7 +188,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
@@ -235,7 +275,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install frontend deps and Playwright browsers
