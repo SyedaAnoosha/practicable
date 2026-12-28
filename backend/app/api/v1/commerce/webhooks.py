@@ -3,7 +3,7 @@ import uuid
 
 import stripe
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,6 +27,21 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+async def _record_failure(session: AsyncSession, stripe_event_id: str, error: Exception) -> None:
+    """Undo any half-finished work, then save why it failed on the event row.
+
+    `processed` is left alone. It is still False if the order or refund failed, so Stripe's
+    retry runs it again, and already True if only an email failed, so the retry is skipped.
+    """
+    await session.rollback()
+    await session.execute(
+        update(WebhookEvent)
+        .where(WebhookEvent.stripe_event_id == stripe_event_id)
+        .values(error_message=str(error)[:1000])
+    )
+    await session.commit()
+
+
 @router.post("/webhooks/stripe")
 async def stripe_webhook(
     request: Request,
@@ -46,15 +61,30 @@ async def stripe_webhook(
     except stripe.SignatureVerificationError as e:
         raise HTTPException(status_code=400, detail=f"Invalid signature: {e}")
 
-    # Idempotency: insert the event id first and return early on conflict, so a Stripe
-    # retry can't create a second entitlement row. Must be the first write in this handler.
-    webhook_event = WebhookEvent(stripe_event_id=event['id'], event_type=event['type'])
-    session.add(webhook_event)
+    # Idempotency, in two steps. First record that the event arrived, committed on its own
+    # so the row survives whatever happens below. A conflict only means "seen before",
+    # not "done": the earlier delivery may have failed.
+    session.add(WebhookEvent(stripe_event_id=event['id'], event_type=event['type']))
     try:
-        await session.flush()
+        await session.commit()
     except IntegrityError:
         await session.rollback()
+
+    # Then lock the row and skip only if the work was finished. Skipping on the id alone
+    # would drop Stripe's retry of a failed order: the buyer has paid and gets no access.
+    # The lock makes two deliveries at the same moment take turns, and populate_existing
+    # rereads the row after the wait instead of trusting the copy this session just added.
+    webhook_event = (
+        await session.execute(
+            select(WebhookEvent)
+            .where(WebhookEvent.stripe_event_id == event['id'])
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
+    if webhook_event.processed:
         return {"received": True, "duplicate": True}
+    webhook_event.error_message = None
 
     # Handle the event
     if event['type'] == 'checkout.session.completed':
@@ -68,6 +98,10 @@ async def stripe_webhook(
         if user_id and product_ids:
             try:
                 # Order + N entitlements in one transaction, preventing "paid but no access".
+                # `processed` is set before the call because create_order_from_checkout
+                # commits: the order and the "done" mark must be saved together, or a crash
+                # between two commits would let a retry create a second order.
+                webhook_event.processed = True
                 order = await create_order_from_checkout(
                     session=session,
                     user_id=user_id,
@@ -77,9 +111,6 @@ async def stripe_webhook(
                     currency=session_data['currency'].upper(),
                     product_ids=product_ids,
                 )
-
-                webhook_event.processed = True
-                await session.commit()
 
                 # After commit, never inside the transaction — a failed send must not roll
                 # back a successful purchase.
@@ -195,8 +226,7 @@ async def stripe_webhook(
                             primary_link=welcome_primary_link,
                         )
             except Exception as e:
-                webhook_event.error_message = str(e)[:1000]
-                await session.commit()
+                await _record_failure(session, event['id'], e)
                 raise
         else:
             webhook_event.error_message = "Missing user_id or product_ids in session metadata"
@@ -244,8 +274,7 @@ async def stripe_webhook(
                 webhook_event.error_message = f"No order found for payment_intent {payment_intent_id}"
                 await session.commit()
         except Exception as e:
-            webhook_event.error_message = str(e)[:1000]
-            await session.commit()
+            await _record_failure(session, event['id'], e)
             raise
     else:
         webhook_event.processed = True

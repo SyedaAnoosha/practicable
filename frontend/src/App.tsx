@@ -8,49 +8,52 @@ import AuthLayout from '@/routes/_layouts/AuthLayout'
 import MemberLayout from '@/routes/_layouts/MemberLayout'
 import AdminLayout from '@/routes/_layouts/AdminLayout'
 
-// ── Eagerly loaded (core public pages, always needed) ──────────────────────
+// ── Eagerly loaded ─────────────────────────────────────────────────────────
+// Only the landing page and the two error pages. Every other page downloads when it is
+// opened, which keeps the entry file inside the 180KB budget CI checks.
 import { Home } from '@/pages/Home'
-import { VerifyCertificate } from '@/pages/VerifyCertificate'
-import { SearchPage } from '@/pages/SearchPage'
-import { About } from '@/pages/About'
-import { SystemExplainer } from '@/pages/SystemExplainer'
-import { Contact } from '@/pages/Contact'
 import { NotFound } from '@/pages/NotFound'
 import { RouteError } from '@/pages/RouteError'
-import { Dashboard } from '@/pages/Dashboard'
-import { Library } from '@/pages/Library'
-import { Saved } from '@/pages/Saved'
-import { Question } from '@/pages/Question'
-import { QuestionsCatalogue } from '@/pages/QuestionsCatalogue'
-import { CoursesCatalogue } from '@/pages/CoursesCatalogue'
-import { CourseDetail } from '@/pages/CourseDetail'
-import { TemplatesCatalogue } from '@/pages/TemplatesCatalogue'
-import { Store } from '@/pages/Store'
-import { PackDetail } from '@/pages/PackDetail'
-import { PacksCatalogue } from '@/pages/PacksCatalogue'
-import { Terms } from '@/pages/legal/Terms'
-import { Privacy } from '@/pages/legal/Privacy'
-import { Refunds } from '@/pages/legal/Refunds'
-import { SignIn } from '@/pages/SignIn'
-import { SignUp } from '@/pages/SignUp'
-import { ForgotPassword } from '@/pages/ForgotPassword'
-import { ResetPassword } from '@/pages/ResetPassword'
-import { AccountShell } from '@/pages/account/AccountShell'
-import { AccountProfile } from '@/pages/account/AccountProfile'
-import { AccountSecurity } from '@/pages/account/AccountSecurity'
-import { AccountPurchases } from '@/pages/account/AccountPurchases'
-import { AccountNotifications } from '@/pages/account/AccountNotifications'
-import { AccountDataPrivacy } from '@/pages/account/AccountDataPrivacy'
 
-// ── Lazy loaded (heavy, route-specific) ────────────────────────────────────
-// Every route lazy-loaded. Admin bundle never in a learner's download.
+// ── Lazy loaded ────────────────────────────────────────────────────────────
+const VerifyCertificate = lazy(() => import('@/pages/VerifyCertificate').then((m) => ({ default: m.VerifyCertificate })))
+const SearchPage = lazy(() => import('@/pages/SearchPage').then((m) => ({ default: m.SearchPage })))
+const About = lazy(() => import('@/pages/About').then((m) => ({ default: m.About })))
+const SystemExplainer = lazy(() => import('@/pages/SystemExplainer').then((m) => ({ default: m.SystemExplainer })))
+const Contact = lazy(() => import('@/pages/Contact').then((m) => ({ default: m.Contact })))
+const Dashboard = lazy(() => import('@/pages/Dashboard').then((m) => ({ default: m.Dashboard })))
+const Library = lazy(() => import('@/pages/Library').then((m) => ({ default: m.Library })))
+const Saved = lazy(() => import('@/pages/Saved').then((m) => ({ default: m.Saved })))
+const Question = lazy(() => import('@/pages/Question').then((m) => ({ default: m.Question })))
+const QuestionsCatalogue = lazy(() => import('@/pages/QuestionsCatalogue').then((m) => ({ default: m.QuestionsCatalogue })))
+const CoursesCatalogue = lazy(() => import('@/pages/CoursesCatalogue').then((m) => ({ default: m.CoursesCatalogue })))
+const CourseDetail = lazy(() => import('@/pages/CourseDetail').then((m) => ({ default: m.CourseDetail })))
+const TemplatesCatalogue = lazy(() => import('@/pages/TemplatesCatalogue').then((m) => ({ default: m.TemplatesCatalogue })))
+const Store = lazy(() => import('@/pages/Store').then((m) => ({ default: m.Store })))
+const PackDetail = lazy(() => import('@/pages/PackDetail').then((m) => ({ default: m.PackDetail })))
+const PacksCatalogue = lazy(() => import('@/pages/PacksCatalogue').then((m) => ({ default: m.PacksCatalogue })))
+const Terms = lazy(() => import('@/pages/legal/Terms').then((m) => ({ default: m.Terms })))
+const Privacy = lazy(() => import('@/pages/legal/Privacy').then((m) => ({ default: m.Privacy })))
+const Refunds = lazy(() => import('@/pages/legal/Refunds').then((m) => ({ default: m.Refunds })))
+const SignIn = lazy(() => import('@/pages/SignIn').then((m) => ({ default: m.SignIn })))
+const SignUp = lazy(() => import('@/pages/SignUp').then((m) => ({ default: m.SignUp })))
+const ForgotPassword = lazy(() => import('@/pages/ForgotPassword').then((m) => ({ default: m.ForgotPassword })))
+const ResetPassword = lazy(() => import('@/pages/ResetPassword').then((m) => ({ default: m.ResetPassword })))
+const AccountShell = lazy(() => import('@/pages/account/AccountShell').then((m) => ({ default: m.AccountShell })))
+const AccountProfile = lazy(() => import('@/pages/account/AccountProfile').then((m) => ({ default: m.AccountProfile })))
+const AccountSecurity = lazy(() => import('@/pages/account/AccountSecurity').then((m) => ({ default: m.AccountSecurity })))
+const AccountPurchases = lazy(() => import('@/pages/account/AccountPurchases').then((m) => ({ default: m.AccountPurchases })))
+const AccountNotifications = lazy(() => import('@/pages/account/AccountNotifications').then((m) => ({ default: m.AccountNotifications })))
+const AccountDataPrivacy = lazy(() => import('@/pages/account/AccountDataPrivacy').then((m) => ({ default: m.AccountDataPrivacy })))
+
+// Admin bundle never in a learner's download.
 // Mux player, rich text editor, and Stripe checkout are dynamically imported.
 const Learn = lazy(() => import('@/pages/Learn').then((m) => ({ default: m.Learn })))
 const Lesson = lazy(() => import('@/pages/Lesson').then((m) => ({ default: m.Lesson })))
 const ProductBuy = lazy(() => import('@/pages/ProductBuy').then((m) => ({ default: m.ProductBuy })))
 const CheckoutSuccess = lazy(() => import('@/pages/CheckoutSuccess').then((m) => ({ default: m.CheckoutSuccess })))
 const CheckoutCancel = lazy(() => import('@/pages/CheckoutCancel').then((m) => ({ default: m.CheckoutCancel })))
-import { Purchases } from '@/pages/Purchases' // eagerly loaded: also imported by AccountPurchases
+const Purchases = lazy(() => import('@/pages/Purchases').then((m) => ({ default: m.Purchases })))
 const AssessmentPage = lazy(() =>
   import('@/pages/AssessmentPage').then((m) => ({ default: m.default })),
 )
@@ -110,16 +113,16 @@ const router = createBrowserRouter([
           // Marketing chrome, not the catalogue sidebar: contact is a public page a
           // visitor reaches from the footer, and a member reaching it mid-session is
           // still asking the business a question rather than browsing content.
-          { path: '/search', element: <SearchPage /> },
-          { path: '/verify/:code', element: <VerifyCertificate /> },
-          { path: '/about', element: <About /> },
-          { path: '/system', element: <SystemExplainer /> },
-          { path: '/contact', element: <Contact /> },
+          { path: '/search', element: <Suspense fallback={<RouteLoading />}><SearchPage /></Suspense> },
+          { path: '/verify/:code', element: <Suspense fallback={<RouteLoading />}><VerifyCertificate /></Suspense> },
+          { path: '/about', element: <Suspense fallback={<RouteLoading />}><About /></Suspense> },
+          { path: '/system', element: <Suspense fallback={<RouteLoading />}><SystemExplainer /></Suspense> },
+          { path: '/contact', element: <Suspense fallback={<RouteLoading />}><Contact /></Suspense> },
           // Draft legal pages, marketing chrome like Contact above: reachable from the
           // footer, no account needed to read them.
-          { path: '/legal/terms', element: <Terms /> },
-          { path: '/legal/privacy', element: <Privacy /> },
-          { path: '/legal/refunds', element: <Refunds /> },
+          { path: '/legal/terms', element: <Suspense fallback={<RouteLoading />}><Terms /></Suspense> },
+          { path: '/legal/privacy', element: <Suspense fallback={<RouteLoading />}><Privacy /></Suspense> },
+          { path: '/legal/refunds', element: <Suspense fallback={<RouteLoading />}><Refunds /></Suspense> },
           /* Catch-all. Inside MarketingLayout so a mistyped URL keeps the site's
              header and footer — the fastest way out of a dead end is the navigation
              the visitor already knows, not a bare page with one link on it. Must stay
@@ -132,23 +135,23 @@ const router = createBrowserRouter([
         // sidebar rather than dropping back into marketing chrome mid-session.
         element: <CatalogueLayout />,
         children: [
-          { path: '/questions', element: <QuestionsCatalogue /> },
-          { path: '/questions/:slug', element: <Question /> },
+          { path: '/questions', element: <Suspense fallback={<RouteLoading />}><QuestionsCatalogue /></Suspense> },
+          { path: '/questions/:slug', element: <Suspense fallback={<RouteLoading />}><Question /></Suspense> },
           // Public product/syllabus pages, distinct from /learn/… below: browsing what
           // a course contains before buying needs no account.
-          { path: '/courses', element: <CoursesCatalogue /> },
-          { path: '/courses/:slug', element: <CourseDetail /> },
-          { path: '/templates', element: <TemplatesCatalogue /> },
-          { path: '/packs', element: <PacksCatalogue /> },
+          { path: '/courses', element: <Suspense fallback={<RouteLoading />}><CoursesCatalogue /></Suspense> },
+          { path: '/courses/:slug', element: <Suspense fallback={<RouteLoading />}><CourseDetail /></Suspense> },
+          { path: '/templates', element: <Suspense fallback={<RouteLoading />}><TemplatesCatalogue /></Suspense> },
+          { path: '/packs', element: <Suspense fallback={<RouteLoading />}><PacksCatalogue /></Suspense> },
           // Public: the free lead-magnet template must be reachable with no account.
           // Paid templates here show a buy/sign-in prompt instead of a download.
           { path: '/templates/:templateId', element: <Suspense fallback={<RouteLoading />}><Template /></Suspense> },
           // The storefront: three labelled content types. Individual catalogues above
           // stay reachable directly; /store is the index introducing all three at once.
-          { path: '/store', element: <Store /> },
+          { path: '/store', element: <Suspense fallback={<RouteLoading />}><Store /></Suspense> },
           // The domain-pack product page. Public like every other product page: reading
           // what a pack contains needs no account, and the questions it lists are free.
-          { path: '/store/packs/:slug', element: <PackDetail /> },
+          { path: '/store/packs/:slug', element: <Suspense fallback={<RouteLoading />}><PackDetail /></Suspense> },
           // No standalone pricing page — one-time prices for every product live on
           // /store instead (see Store.tsx's bundle callout and footer). A bare
           // redirect, not a 404, for anyone with the old link.
@@ -158,24 +161,24 @@ const router = createBrowserRouter([
       {
         element: <AuthLayout />,
         children: [
-          { path: '/sign-in', element: <SignIn /> },
-          { path: '/sign-up', element: <SignUp /> },
-          { path: '/forgot-password', element: <ForgotPassword /> },
+          { path: '/sign-in', element: <Suspense fallback={<RouteLoading />}><SignIn /></Suspense> },
+          { path: '/sign-up', element: <Suspense fallback={<RouteLoading />}><SignUp /></Suspense> },
+          { path: '/forgot-password', element: <Suspense fallback={<RouteLoading />}><ForgotPassword /></Suspense> },
           // Lands here from the emailed link; Supabase's client establishes the
           // recovery session from the URL fragment before this route ever renders
           // (see ResetPassword.tsx's own comment for the full mechanism).
-          { path: '/reset-password', element: <ResetPassword /> },
+          { path: '/reset-password', element: <Suspense fallback={<RouteLoading />}><ResetPassword /></Suspense> },
         ],
       },
       {
         element: <MemberLayout />,
         children: [
-          { path: '/dashboard', element: <Dashboard /> },
+          { path: '/dashboard', element: <Suspense fallback={<RouteLoading />}><Dashboard /></Suspense> },
           // Purchased items across all types, with progress and resume.
-          { path: '/library', element: <Library /> },
+          { path: '/library', element: <Suspense fallback={<RouteLoading />}><Library /></Suspense> },
           // W5-R5: the saved-items list. Bookmarks were savable but not
           // browsable until this route existed.
-          { path: '/saved', element: <Saved /> },
+          { path: '/saved', element: <Suspense fallback={<RouteLoading />}><Saved /></Suspense> },
           // The full learning interface. The bare /lessons/:lessonId player stays for
           // any lesson that isn't part of a module/course.
           { path: '/learn/:courseSlug/:lessonSlug', element: <Suspense fallback={<RouteLoading />}><Learn /></Suspense> },
@@ -184,19 +187,19 @@ const router = createBrowserRouter([
           { path: '/buy/:slug', element: <Suspense fallback={<RouteLoading />}><ProductBuy /></Suspense> },
           { path: '/checkout/success', element: <Suspense fallback={<RouteLoading />}><CheckoutSuccess /></Suspense> },
           { path: '/checkout/cancel', element: <Suspense fallback={<RouteLoading />}><CheckoutCancel /></Suspense> },
-          { path: '/purchases', element: <Purchases /> },
+          { path: '/purchases', element: <Suspense fallback={<RouteLoading />}><Purchases /></Suspense> },
           { path: '/modules/:moduleId/assessment', element: <Suspense fallback={<RouteLoading />}><AssessmentPage /></Suspense> },
           // Account shell with routed sub-pages
           {
             path: '/account',
-            element: <AccountShell />,
+            element: <Suspense fallback={<RouteLoading />}><AccountShell /></Suspense>,
             children: [
-              { index: true, element: <AccountProfile /> },
-              { path: 'profile', element: <AccountProfile /> },
-              { path: 'security', element: <AccountSecurity /> },
-              { path: 'purchases', element: <AccountPurchases /> },
-              { path: 'notifications', element: <AccountNotifications /> },
-              { path: 'data', element: <AccountDataPrivacy /> },
+              { index: true, element: <Suspense fallback={<RouteLoading />}><AccountProfile /></Suspense> },
+              { path: 'profile', element: <Suspense fallback={<RouteLoading />}><AccountProfile /></Suspense> },
+              { path: 'security', element: <Suspense fallback={<RouteLoading />}><AccountSecurity /></Suspense> },
+              { path: 'purchases', element: <Suspense fallback={<RouteLoading />}><AccountPurchases /></Suspense> },
+              { path: 'notifications', element: <Suspense fallback={<RouteLoading />}><AccountNotifications /></Suspense> },
+              { path: 'data', element: <Suspense fallback={<RouteLoading />}><AccountDataPrivacy /></Suspense> },
             ],
           },
         ],

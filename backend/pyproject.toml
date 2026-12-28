@@ -5,6 +5,7 @@
 pythonpath = ["."]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+markers = ["live_storage: needs the real Supabase Storage bucket, so CI leaves it out"]
 # Explicit rather than left to the deprecation-warning default. Test FUNCTIONS get a
 # fresh event loop per test regardless of this setting (pytest-asyncio's auto-added
 # `asyncio` marker carries no loop_scope, which resolves to "function" — see

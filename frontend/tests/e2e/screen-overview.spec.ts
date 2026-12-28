@@ -276,6 +276,10 @@ test.describe('screen overview — product detail pages', () => {
       expect(response?.status(), `${target}: HTTP status`).toBeLessThan(400)
       await settle(page)
 
+      // A signed-out visitor must stay here. One request that needs an account is enough to
+      // send them to sign-in, and every other check in this test passes on that page too.
+      expect(page.url(), `${target}: redirected away`).toContain(target)
+
       const bodyText = (await page.locator('body').innerText()).trim()
       expect(bodyText.length, `${target}: rendered text length`).toBeGreaterThan(50)
 

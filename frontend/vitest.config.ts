@@ -17,6 +17,13 @@ export default mergeConfig(
       // test with no error at import time, only a crash on first write.
       environmentOptions: { jsdom: { url: 'http://localhost:3000' } },
       globals: false,
+      // Dummy values: the Supabase and API clients throw at import without them, and no unit test
+      // should ever reach the real project, even on a machine with a real .env.local.
+      env: {
+        VITE_SUPABASE_URL: 'https://example.invalid',
+        VITE_SUPABASE_ANON_KEY: 'dummy-anon-key',
+        VITE_API_BASE_URL: 'http://localhost:8000',
+      },
       setupFiles: ['./src/test/setup.ts'],
       // Playwright's *.spec.ts live under tests/e2e and run through `playwright test`,
       // not vitest — excluding them here is what keeps `npm run test` fast and keeps

@@ -44,7 +44,3 @@ SELECT
 FROM templates t
 WHERE t.slug = 'risk-register-template'
   AND NOT EXISTS (SELECT 1 FROM lessons WHERE slug = 'download-the-register-template');
-
--- The existing intro video becomes the course's required free-preview lesson
--- (DESIGN.md §23.3) — a visitor can watch it before buying anything.
-UPDATE lessons SET is_free_preview = true WHERE slug = 'lesson-1-introduction';

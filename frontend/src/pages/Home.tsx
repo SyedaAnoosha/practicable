@@ -35,7 +35,6 @@ import {
   staggerContainer,
   riseItem,
   riseItemSm,
-  inViewOnce,
   wordStagger,
   wordChild,
   useParallax,
@@ -366,7 +365,7 @@ function Hero({ questions }: { questions: QuestionSummary[] | undefined }) {
           whole layer at 8% of scroll (depth). Both stop dead under
           prefers-reduced-motion — the drift via its own CSS guard, the parallax
           because useParallax returns a static 0. Neither is covered by MotionConfig. */}
-      <div
+      <motion.div
         aria-hidden="true"
         style={{ y: auroraY }}
         initial={{ opacity: 0, scale: 1.06 }}
