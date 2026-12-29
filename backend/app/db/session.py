@@ -17,10 +17,12 @@ def _asyncpg_url(database_url: str) -> str:
     raise ValueError(f"DATABASE_URL does not look like a Postgres connection string: {database_url!r}")
 
 
-# Built from DATABASE_URL (the Postgres DSN). Supabase's pgbouncer pooler doesn't
-# support named prepared statements, so both caches must be off — asyncpg's
-# `statement_cache_size` and SQLAlchemy's `prepared_statement_cache_size`; missing
-# either reproduces DuplicatePreparedStatementError.
+# Built from DATABASE_URL (the Postgres DSN), which must use Supabase's session pooler
+# (port 5432). On the transaction pooler (6543), connections are shared between clients,
+# so two workers can use the same statement name: DuplicatePreparedStatementError.
+# Turning off both caches below isn't enough to prevent that, because SQLAlchemy still
+# names every statement it prepares. To use 6543, also pass a `prepared_statement_name_func`
+# that returns unique names, and use NullPool.
 engine = create_async_engine(
     _asyncpg_url(settings.database_url),
     echo=False,
